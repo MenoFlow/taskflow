@@ -1,0 +1,18 @@
+# Framework API & Serveur
+fastapi[standard]>=0.115.0
+pydantic-settings>=2.6.0
+
+# Base de données (PostgreSQL + ORM + Migrations)
+sqlalchemy>=2.0.36
+asyncpg>=0.30.0
+psycopg[binary]>=3.2.3
+alembic>=1.14.0
+
+# Cache & File d'attente (Redis / Worker)
+redis>=5.2.0
+celery>=5.4.0
+
+# Sécurité & Authentification (Recommandé pour une API)
+pyjwt>=2.10.0
+passlib[bcrypt]>=1.7.4
+python-multipart>=0.0.17
