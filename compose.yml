@@ -1,4 +1,24 @@
 services:
+  db:
+    image: postgres:16-alpine
+    container_name: taskflow_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-taskflow}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-taskflow}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - taskflow_network
+
   backend :
     build:
       context: ./backend
@@ -11,23 +31,32 @@ services:
       - backend/.env
     environment:
       - DEBUG=true
-
+      - REDIS_URL=redis://redis:6379/0
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-taskflow}
+ 
     volumes:
       - ./backend:/app
-      - postgres_data:/var/lib/postgresql/data
 
-    # depends_on:
-    #   db:
-    #     condition: service_healthy
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
-    # healthcheck:
-    #   test: ["CMD-SHELL", "pg_isready -U postgres"]
-    #   interval: 5s
-    #   retries: 5
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
     
     command: ["dev", "app/main.py", "--host", "0.0.0.0", "--port", "8000"]
 
     restart: unless-stopped
+
+    networks:
+      - taskflow_network
 
   frontend:
     build:
@@ -39,11 +68,9 @@ services:
     ports:
       - "3000:3000"
 
-    # env_file:
-    #   - frontend/.env
-
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000 || exit 1"]
@@ -57,6 +84,46 @@ services:
 
     restart: unless-stopped
 
+  redis:
+    image: redis:7-alpine
+    container_name: taskflow_redis
+
+    command: redis-server --appendonly yes
+    
+    ports:
+      - "6379:6379"
+    
+    volumes:
+      - redis_data:/data
+    
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    
+    restart: unless-stopped
+
+    networks:
+      - taskflow_network
+
+  worker:
+    build:
+      context: ./worker
+      dockerfile: Dockerfile
+    container_name: taskflow_worker
+    restart: unless-stopped
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      -  DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-taskflow}
+
+    depends_on:
+      redis:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+    networks:
+      - taskflow_network
 
 networks:
   taskflow_network:
@@ -64,3 +131,4 @@ networks:
 
 volumes:
   postgres_data:
+  redis_data:
